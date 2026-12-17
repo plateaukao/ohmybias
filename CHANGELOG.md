@@ -2,6 +2,13 @@
 
 格式基於 [Keep a Changelog](https://keepachangelog.com/)。
 
+## [0.8.2] — 2026-12-18
+
+### 修正
+- **首次啟動與切入無米蝦預設為嘸蝦米模式** — 從其他輸入法切回無米蝦（或首次啟動）時一律重置回嘸蝦米（中文）模式，避免殘留先前英文狀態（切入提示關閉時看起來像輸入法沒反應）；停留在無米蝦內跨 app 切換仍維持共用中／英文模式。
+- **全域切換快速鍵偶爾失效（熱鍵卡死／session 遺失）** — `GlobalHotKey` 新增實體按鍵狀態 watchdog，防止系統漏送 `kEventHotKeyReleased` 導致 `isDown` 卡在 true 吞掉後續按鍵；`handle(_:client:)` 若發現 `activeSession` 已被 `deactivateServer` 清空，自動補回 session 與全域快速鍵註冊。
+- **休眠喚醒／拔插外接螢幕與未對齊讀取的閃退風險** — 移除 `NSScreen.screens[0]` 強制索引，並修正 `didChangeScreenParametersNotification` 改監聽 `NotificationCenter.default`；`Data.u32`/`u16` 改用 `loadUnaligned` 避免 6-byte 索引表未對齊讀取；`AppDelegate.server` 改為 optional 避免啟動前建立多餘的預設 `IMKServer`。
+
 ## [0.8.1] — 2026-09-20
 
 ### 修正
