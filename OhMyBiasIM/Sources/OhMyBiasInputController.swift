@@ -105,6 +105,11 @@ class OhMyBiasInputController: IMKInputController {
             panel.hide()
             return false
         }
+        // IMK 有時在彈窗／密碼欄／Spotlight 關閉後直接送 handle() 卻不再呼叫 activateServer()；
+        // 若 activeSession 已被 deactivateServer 清空，補回 session 與全域快速鍵註冊，避免熱鍵失效。
+        if Self.activeSession !== self {
+            ensureSessionActive()
+        }
         return handleWithNewEngine(event, client: client)
     }
 
@@ -177,17 +182,19 @@ class OhMyBiasInputController: IMKInputController {
 
     private static var cachedActiveScreen: (screen: NSScreen, time: Date)?
 
-    private func activeScreen(for client: IMKTextInput) -> NSScreen {
+    private func activeScreen(for client: IMKTextInput) -> NSScreen? {
         if let cached = Self.cachedActiveScreen, Date().timeIntervalSince(cached.time) < 0.5 {
             return cached.screen
         }
-        let result: NSScreen
+        let fallback = NSScreen.main ?? NSScreen.screens.first
+        let result: NSScreen?
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) {
             result = screen
-        } else if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
-            var best: (screen: NSScreen, area: CGFloat) = (NSScreen.main ?? NSScreen.screens[0], 0)
+        } else if let fallback,
+                  let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                  let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+            var best: (screen: NSScreen, area: CGFloat) = (fallback, 0)
             for info in list {
                 guard let ownerPID = info[kCGWindowOwnerPID as String] as? Int32, ownerPID == pid,
                       let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
@@ -201,9 +208,9 @@ class OhMyBiasInputController: IMKInputController {
             }
             result = best.screen
         } else {
-            result = NSScreen.main ?? NSScreen.screens[0]
+            result = fallback
         }
-        Self.cachedActiveScreen = (result, Date())
+        if let result { Self.cachedActiveScreen = (result, Date()) }
         return result
     }
 
@@ -229,11 +236,26 @@ class OhMyBiasInputController: IMKInputController {
     /// 從別的輸入法切回來時一律重套（對方可能改過佈局），app 之間切換就不必重複呼叫。
     private var lastAppliedKeyboardLayout: String?
 
+    private func ensureSessionActive() {
+        Self.ohMyBiasWasActive = true
+        Self.activeSession = self
+        Self.registerToggleHotKey()
+        panel.onCandidateSelected = { [weak self] text in
+            guard let self else { return }
+            let idx = self.engine.currentCandidates.firstIndex(of: text) ?? 0
+            self.engine.selectCandidate(at: idx)
+        }
+    }
+
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         _ = Self.inputSourceObserver
         let fromOtherIM = !Self.ohMyBiasWasActive
-        Self.ohMyBiasWasActive = true
+        if fromOtherIM {
+            // 首次啟動或從其他輸入法切回無米蝦時，預設一律回到嘸蝦米（中文）模式，
+            // 避免殘留先前的英文狀態（切入提示關閉時看起來就像輸入法壞掉）。
+            Self.languageState.setEnglish(false)
+        }
         let targetLayout = "com.apple.keylayout.ABC"
         if let client = sender as? IMKTextInput,
            fromOtherIM || lastAppliedKeyboardLayout != targetLayout {
@@ -245,16 +267,10 @@ class OhMyBiasInputController: IMKInputController {
             panel.showGuide("尚未匯入字表 — 右鍵狀態列圖示 → 偏好設定 → 匯入字表")
             DispatchQueue.main.async { Self.promptImportCIN() }
         }
-        Self.activeSession = self
         if let client = sender as? (NSObjectProtocol & IMKTextInput) { engineClient = client }
         newEngineLastShiftDown = 0
         newEngineShiftUsed = false
-        Self.registerToggleHotKey()
-        panel.onCandidateSelected = { [weak self] text in
-            guard let self else { return }
-            let idx = self.engine.currentCandidates.firstIndex(of: text) ?? 0
-            self.engine.selectCandidate(at: idx)
-        }
+        ensureSessionActive()
         // Reset engine state for new session
         engine.handleEscape()
         engine.clearCandidates()

@@ -120,7 +120,19 @@ func testSharedInputLanguage() {
     check(!third.isEnglishMode, "session 清理不改變共用模式")
     third.toggleEnglishMode()
     check(first.isEnglishMode && second.isEnglishMode, "新 client 也能切換共用模式")
+    language.setEnglish(false)
+    check(!first.isEnglishMode && !second.isEnglishMode && !third.isEnglishMode,
+          "setEnglish(false) 重置回嘸蝦米（中文）模式")
     check(!InputEngine().isEnglishMode, "未共用的引擎仍維持獨立預設值")
+}
+
+func testUnalignedDataReads() {
+    let bytes: [UInt8] = [0x00, 0x01, 0x78, 0x56, 0x34, 0x12, 0xCD, 0xAB, 0xEF, 0x01]
+    let d = Data(bytes)
+    checkEqual(d.u32(2), 0x12345678, "2-byte aligned u32")
+    checkEqual(d.u32(1), 0x34567801, "1-byte aligned u32")
+    checkEqual(d.u16(1), 0x7801, "1-byte aligned u16")
+    checkEqual(d.u16(6), 0xABCD, "2-byte aligned u16")
 }
 
 func testRealComposing() {
@@ -568,6 +580,7 @@ testMockDelegateMultipleCalls()
 testRealEngineInit()
 testRealToggleEnglish()
 testSharedInputLanguage()
+testUnalignedDataReads()
 testRealComposing()
 testRealBackspace()
 testRealEscape()

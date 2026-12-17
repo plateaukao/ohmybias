@@ -12,7 +12,7 @@ class NSManualApplication: NSApplication {
 
 @main
 class AppDelegate: NSObject, NSApplicationDelegate {
-    static var server = IMKServer()
+    static var server: IMKServer?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Input methods still need an activatable policy when showing prefs/open panels.

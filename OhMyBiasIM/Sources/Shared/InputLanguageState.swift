@@ -14,4 +14,9 @@ final class InputLanguageState {
         lock.lock(); defer { lock.unlock() }
         english.toggle()
     }
+
+    func setEnglish(_ value: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        english = value
+    }
 }

@@ -77,7 +77,7 @@ final class CandidatePanel: NSPanel {
     var modeTag: String = ""  // 當前模式標籤（非 "繁中" 時顯示）
 
     private var isFixed: Bool { OhMyBiasPrefs.panelPosition == "fixed" }
-    private var effectiveScreen: NSScreen { targetScreen ?? NSScreen.main ?? NSScreen.screens[0] }
+    private var effectiveScreen: NSScreen? { targetScreen ?? NSScreen.main ?? NSScreen.screens.first }
 
     // MARK: - Init
 
@@ -160,8 +160,8 @@ final class CandidatePanel: NSPanel {
             owner: self, userInfo: nil)
         contentVisual.addTrackingArea(tracking)
 
-        // Screen change observer
-        NSWorkspace.shared.notificationCenter.addObserver(
+        // Screen change observer（didChangeScreenParametersNotification 發在 NotificationCenter.default）
+        NotificationCenter.default.addObserver(
             self, selector: #selector(screenParametersChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
@@ -206,6 +206,7 @@ final class CandidatePanel: NSPanel {
     }
 
     @objc private func screenParametersChanged() {
+        targetScreen = nil
         if isFixed && isVisible { repositionFixed() }
     }
 
@@ -421,8 +422,7 @@ final class CandidatePanel: NSPanel {
         layoutIfNeeded()
         let size = stackView.fittingSize
         if horizontal {
-            let screen = effectiveScreen
-            let maxW = screen.frame.width * 0.8
+            let maxW = (effectiveScreen?.frame.width ?? 1280) * 0.8
             setContentSize(NSSize(width: min(size.width + 16, maxW), height: max(size.height, 28)))
         } else {
             let maxW: CGFloat = 360
@@ -437,7 +437,7 @@ final class CandidatePanel: NSPanel {
     }
 
     private func positionWindow(at origin: NSPoint) {
-        let screen = effectiveScreen
+        guard let screen = effectiveScreen else { return }
         var pt = origin
         pt.y -= (self.frame.height + 4)
         // 底部溢出：翻到游標上方
@@ -549,14 +549,13 @@ final class CandidatePanel: NSPanel {
 
         let size = fixedLabel.intrinsicContentSize
         let h = size.height + 8
-        let screen = effectiveScreen
-        let maxW = screen.frame.width * 0.85
+        let maxW = (effectiveScreen?.frame.width ?? 1280) * 0.85
         setContentSize(NSSize(width: min(size.width + 24, maxW), height: h))
         throttledA11yNotify()
     }
 
     private func repositionFixed() {
-        let screen = effectiveScreen
+        guard let screen = effectiveScreen else { return }
         let dockH = dockBottomHeight(screen: screen)
         var y = screen.frame.minY + dockH + OhMyBiasPrefs.fixedYOffset
 
@@ -630,7 +629,7 @@ final class CandidatePanel: NSPanel {
             isDraggingPanel = true
             NSCursor.closedHand.push()
         }
-        let screen = effectiveScreen
+        guard let screen = effectiveScreen else { return }
         let newX = frame.origin.x + (loc.x - dragOffset.x)
         let newY = frame.origin.y + (loc.y - dragOffset.y)
         let clampedX = max(screen.frame.minX, min(newX, screen.frame.maxX - frame.width))
@@ -644,10 +643,11 @@ final class CandidatePanel: NSPanel {
             isDraggingPanel = false
             NSCursor.pop()
             // 記住拖曳後位置：Y 存 Dock 上方偏移、X 存螢幕左緣偏移
-            let screen = effectiveScreen
-            OhMyBiasPrefs.fixedYOffset = frame.origin.y - screen.frame.minY - dockBottomHeight(screen: screen)
-            OhMyBiasPrefs.fixedXOffset = frame.origin.x - screen.frame.minX
-            OhMyBiasPrefs.fixedAlignment = "custom"
+            if let screen = effectiveScreen {
+                OhMyBiasPrefs.fixedYOffset = frame.origin.y - screen.frame.minY - dockBottomHeight(screen: screen)
+                OhMyBiasPrefs.fixedXOffset = frame.origin.x - screen.frame.minX
+                OhMyBiasPrefs.fixedAlignment = "custom"
+            }
         } else if mouseDownOnCandidate {
             selectClickedCandidate()
         }

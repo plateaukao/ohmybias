@@ -25,6 +25,7 @@ final class GlobalHotKey {
     private var current: KeyShortcut?
     private var suspended = false
     private var isDown = false
+    private var releaseCheckWork: DispatchWorkItem?
     private static let signature: OSType = 0x4F684D42   // "OhMB"
 
     /// 註冊（或換成）這組快速鍵；nil = 取消註冊。
@@ -52,7 +53,30 @@ final class GlobalHotKey {
 
     private func unregisterNow() {
         if let r = hotKeyRef { UnregisterEventHotKey(r); hotKeyRef = nil }
+        resetKeyDown()
+    }
+
+    private func resetKeyDown() {
         isDown = false
+        releaseCheckWork?.cancel()
+        releaseCheckWork = nil
+    }
+
+    /// 若系統漏送 kEventHotKeyReleased（焦點切換、先放修飾鍵、螢幕鎖定等），
+    /// isDown 會卡在 true 導致後續按快速鍵全部被吞掉；定時確認實體按鍵狀態以自癒。
+    private func scheduleReleaseWatchdog() {
+        releaseCheckWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isDown else { return }
+            guard let kc = self.current?.keyCode else { self.resetKeyDown(); return }
+            if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kc)) {
+                self.scheduleReleaseWatchdog()
+            } else {
+                self.resetKeyDown()
+            }
+        }
+        releaseCheckWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     private func installHandlerOnce() {
@@ -72,10 +96,11 @@ final class GlobalHotKey {
                 // 按住不放系統會重複送 pressed；只在第一下切換
                 if !me.isDown {
                     me.isDown = true
+                    me.scheduleReleaseWatchdog()
                     DispatchQueue.main.async { me.onPressed?() }
                 }
             } else {
-                me.isDown = false
+                me.resetKeyDown()
             }
             return noErr
         }
